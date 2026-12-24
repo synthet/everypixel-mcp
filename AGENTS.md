@@ -20,7 +20,7 @@ file is the **source of truth** for how agents build/test/run and which tools th
 pip install -e ".[dev]"   # build + test deps
 python -m pytest          # unit tests (mocked Everypixel API; no live spend)
 ruff check src tests      # lint
-everypixel-mcp mcp        # stdio MCP server
+everypixel-mcp mcp        # MCP server (stdio; HTTP mode: see README)
 everypixel-mcp doctor     # offline readiness + MCP handshake
 ```
 

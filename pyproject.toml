@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "everypixel-mcp"
-version = "0.1.0"
+version = "0.2.0"
 description = "MCP server exposing Everypixel Labs AI image, video, audio, and chat APIs to AI agents"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -12,6 +12,7 @@ dependencies = [
   "httpx2>=2,<3",
   "mcp>=2,<3",
   "pydantic>=2.7,<3",
+  "uvicorn>=0.36,<1",
 ]
 
 [project.optional-dependencies]

@@ -11,7 +11,8 @@ okf_version: 0.1
 # Everypixel MCP API
 
 All eight MCP tools return a normalized `{ok: true, result: ...}` envelope or a sanitized
-`{ok: false, error: {code, message, details, retryable, next_steps}}` envelope.
+`{ok: false, error: {code, message, details, retryable, next_steps}}` envelope. A failed call also has
+`isError: true`, the mark of MCP that tells a client about it.
 
 | Tool | Operations / Scope | Sync / Async |
 |---|---|---|

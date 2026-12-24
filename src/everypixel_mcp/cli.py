@@ -12,7 +12,7 @@ def main(argv: list[str] | None = None) -> int:
         description="Everypixel Labs API v1 MCP server",
     )
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("mcp", help="Run the stdio MCP server")
+    commands.add_parser("mcp", help="Run the MCP server (stdio, or HTTP)")
     doctor = commands.add_parser(
         "doctor",
         help="Check local readiness without calling Everypixel unless --live is set",
@@ -52,15 +52,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if report["ready"] else 1
 
     if args.command == "mcp":
-        from pathlib import Path
+        from .mcp_server import run_server
 
-        from .dotenv_util import load_credential_env
-        from .mcp_server import run_stdio
-
-        source_root = Path(__file__).resolve().parents[1]
-        project_root = source_root.parent if source_root.name == "src" else Path.cwd()
-        load_credential_env(project_root=project_root)
-        run_stdio()
+        run_server()
         return 0
 
     parser.error(f"unknown command: {args.command}")

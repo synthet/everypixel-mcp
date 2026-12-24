@@ -42,8 +42,38 @@ class FakeAsyncHttp:
         return None
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("name", "arguments"),
+    [
+        ("everypixel_status", {}),
+        ("everypixel_status", {"task_id": "x", "wait": {"not": "a bool"}}),
+        ("no_such_tool", {}),
+    ],
+)
+async def test_calls_that_reach_no_tool_have_the_mark_of_mcp(name: str, arguments: dict[str, Any]):
+    client = EverypixelClient(client_id="cid", client_secret="csec")
+    async with Client(create_server(client=client)) as mcp_client:
+        assert (await mcp_client.call_tool(name, arguments)).is_error is True
+
+
+@pytest.mark.asyncio
+async def test_an_unexpected_error_has_a_fixed_name_and_shows_nothing():
+    async def broken(record: dict[str, Any]) -> FakeHttpResponse:
+        raise RuntimeError("secret detail")
+
+    client = EverypixelClient(async_http_factory=lambda **kwargs: FakeAsyncHttp(broken))
+    async with Client(create_server(client=client)) as mcp_client:
+        result = await mcp_client.call_tool("everypixel_status", {"task_id": "x"})
+    assert _unwrap(result)["error"]["code"] == "internal_error"
+    assert "secret" not in result.model_dump_json()
+
+
 def _unwrap(payload: Any) -> dict[str, Any]:
     value = getattr(payload, "structured_content", None)
+    # In every test: a client can rely on the mark, and the text says the same.
+    assert payload.is_error is not value["ok"]
+    assert json.loads(payload.content[0].text) == value
     if isinstance(value, dict) and set(value) == {"result"}:
         value = value["result"]
     if isinstance(value, str):
