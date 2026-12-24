@@ -11,6 +11,7 @@ from .errors import error
 from .limits import (
     MAX_AUDIO_UPLOAD_BYTES,
     MAX_IMAGE_UPLOAD_BYTES,
+    MAX_REQUEST_BYTES,
     MAX_VIDEO_UPLOAD_BYTES,
 )
 
@@ -97,6 +98,17 @@ def is_data_uri(value: str, *, expected_prefix: str = "data:") -> bool:
     return stripped.startswith(expected_prefix) and ";base64," in stripped
 
 
+def _is_foreign_network_path(path: Path, roots: list[Path]) -> bool:
+    """A Windows network or device path that is not in an allowed folder, judged by its text only.
+
+    Already the question whether such a file exists would connect to the other computer.
+    """
+    if not path.drive.startswith("\\\\"):
+        return False
+    plain = Path(os.path.normpath(path))
+    return not any(plain.is_relative_to(root) for root in roots)
+
+
 def load_local_media(
     raw_path: str,
     *,
@@ -105,6 +117,7 @@ def load_local_media(
     roots: list[Path] | None = None,
     allowed_extensions: set[str] | None = None,
     max_bytes: int | None = None,
+    as_data_uri: bool = False,
 ) -> LoadedMedia:
     """Read and validate a local media file inside EVERYPIXEL_MEDIA_ROOTS."""
     if type(allow_local_files) is not bool:
@@ -124,7 +137,7 @@ def load_local_media(
             "local_files_disabled",
             f"Local file paths require {MEDIA_ROOTS_ENV} to be configured.",
             next_steps=[
-                f"Set {MEDIA_ROOTS_ENV} in .env or environment to the allowed directory path(s).",
+                f"Set {MEDIA_ROOTS_ENV} in the environment of the server.",
             ],
         )
     if not isinstance(raw_path, str) or not raw_path.strip():
@@ -136,17 +149,20 @@ def load_local_media(
             f"Local {kind} path must be absolute.",
             next_steps=["Pass an absolute path inside EVERYPIXEL_MEDIA_ROOTS."],
         )
+    # The same answer for a missing and a forbidden file, so that nobody can look for files with it.
+    refused = error(
+        "invalid_input",
+        f"Local {kind} file is missing or outside the allowed {MEDIA_ROOTS_ENV} directories.",
+        next_steps=[f"Place the file under an allowed {MEDIA_ROOTS_ENV} directory."],
+    )
+    if _is_foreign_network_path(candidate, configured_roots):
+        raise refused
     try:
         resolved = candidate.resolve(strict=True)
-    except (OSError, ValueError, RuntimeError) as exc:
-        raise error("invalid_input", f"Local {kind} file could not be resolved.") from exc
-
+    except (OSError, ValueError, RuntimeError):
+        raise refused from None
     if not any(resolved.is_relative_to(root.resolve()) for root in configured_roots):
-        raise error(
-            "invalid_input",
-            f"Local {kind} file is outside the allowed {MEDIA_ROOTS_ENV} directories.",
-            next_steps=[f"Place the file under an allowed {MEDIA_ROOTS_ENV} directory."],
-        )
+        raise refused
     if not resolved.is_file():
         raise error("invalid_input", f"Local {kind} path must be a regular file.")
 
@@ -172,6 +188,9 @@ def load_local_media(
         )
 
     limit = max_bytes if max_bytes is not None else default_limit
+    if as_data_uri:
+        # base64 makes four bytes of three, and the request has its own limit.
+        limit = min(limit, MAX_REQUEST_BYTES * 3 // 4)
     try:
         with resolved.open("rb") as f:
             data = f.read(limit + 1)
@@ -225,6 +244,7 @@ def resolve_url_or_data_uri(
             roots=roots,
             allowed_extensions=allowed_extensions,
             max_bytes=max_bytes,
+            as_data_uri=True,
         )
         return to_data_uri(loaded)
     if not url_or_uri or not isinstance(url_or_uri, str) or not url_or_uri.strip():

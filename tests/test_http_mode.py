@@ -15,8 +15,10 @@ import socket
 import struct
 import subprocess
 import sys
+import threading
 import time
 from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -31,7 +33,7 @@ from everypixel_mcp.http_mode import new_event_loop
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "test-bearer"
 # The real server with a stand-in for the connection to Everypixel. The answer names the key and
-# the address in use, and how much data arrived. The task "slow" takes 3 seconds, "hang" a minute.
+# the address in use, and how much data arrived. The task "slow" takes 5 seconds, "hang" a minute.
 FAKE_SERVICE = """
 import asyncio
 import json
@@ -44,7 +46,7 @@ class FakeHttp:
 
     async def request(self, method, url, *, headers, auth=None, params=None, **sent):
         task = (params or {}).get("task_id")
-        await asyncio.sleep({"slow": 3, "hang": 60}.get(task, 0))
+        await asyncio.sleep({"slow": 5, "hang": 60}.get(task, 0))
         seen = f"{auth or headers.get('Authorization')} {url}"
         body = {"seen": seen, "size": len(json.dumps(sent))}
         return SimpleNamespace(status_code=200, content=json.dumps(body).encode(), headers={})
@@ -187,14 +189,15 @@ def test_http_mode_refuses_to_start_without_complete_settings(
     assert TOKEN not in done.stderr
 
 
-def test_http_mode_needs_a_full_path_to_the_key_file(tmp_path: Path):
+@pytest.mark.parametrize("pointer", ["EVERYPIXEL_ENV_FILE", "DOTENV_PATH"])
+def test_http_mode_needs_a_full_path_to_the_key_file(tmp_path: Path, pointer: str):
     done = subprocess.run(
         [sys.executable, "-m", "everypixel_mcp", "mcp"],
-        env=http_environment(1, EVERYPIXEL_ENV_FILE=".env"), cwd=tmp_path,
+        env=http_environment(1, **{pointer: ".env"}), cwd=tmp_path,
         stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30,
     )
     assert done.returncode != 0
-    assert "EVERYPIXEL_ENV_FILE" in done.stderr
+    assert pointer in done.stderr
 
 
 @both_starts
@@ -235,10 +238,11 @@ async def test_http_mode_takes_no_key_from_the_working_directory(tmp_path: Path)
             assert (await ask(port))["error"]["code"] == "missing_credential"
 
 
-async def test_the_key_file_is_read_for_each_call(tmp_path: Path):
+@pytest.mark.parametrize("pointer", ["EVERYPIXEL_ENV_FILE", "DOTENV_PATH"])
+async def test_the_key_file_is_read_for_each_call(tmp_path: Path, pointer: str):
     port, path = free_port(), tmp_path / "keys.env"
     env = http_environment(
-        port, EVERYPIXEL_ENV_FILE=str(path), EVERYPIXEL_BASE_URL="https://one.example"
+        port, **{pointer: str(path)}, EVERYPIXEL_BASE_URL="https://one.example"
     )
 
     async def seen() -> str:
@@ -283,8 +287,9 @@ async def test_a_file_cannot_open_a_media_folder(tmp_path: Path):
             assert answer.get("error", {}).get("code") == expected
 
 
-async def test_media_larger_than_the_limit_of_the_library_arrives(server):
-    data = base64.b64encode(os.urandom(5 * 1024 * 1024)).decode()
+async def test_media_up_to_the_limit_of_the_service_arrives(server):
+    # Just below the 32 MiB of a request to Everypixel, and far above the limit of the library.
+    data = base64.b64encode(os.urandom(23 * 1024 * 1024)).decode()
     uri = f"data:image/png;base64,{data}"
     answer = await ask(server.port, "image", operation="remove_background", image_url=uri)
     assert answer["result"]["size"] > len(uri)
@@ -368,9 +373,48 @@ async def test_http_offers_the_same_as_stdio(server):
 async def test_a_slow_request_does_not_hold_up_another_client(server):
     waiting = asyncio.create_task(ask(server.port, "status", task_id="slow"))
     await asyncio.sleep(1)
+    started = time.monotonic()
     assert (await ask(server.port))["ok"]
+    assert time.monotonic() - started < 3, "the server was busy with the slow request"
     assert not waiting.done()
     assert (await waiting)["ok"]
+
+
+def test_no_address_of_a_medium_reaches_the_log(capfd, tmp_path: Path):
+    seen = []
+
+    class Everypixel(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"status": "ok"}')
+
+        def log_message(self, *args):
+            pass
+
+    service = ThreadingHTTPServer(("127.0.0.1", 0), Everypixel)
+    threading.Thread(target=service.serve_forever, daemon=True).start()
+    port = free_port()
+    env = http_environment(
+        port,
+        EVERYPIXEL_ACCESS_TOKEN="test-key",
+        EVERYPIXEL_BASE_URL=f"http://127.0.0.1:{service.server_port}",
+    )
+    url = "https://media.example/a.jpg?signature=do-not-log"
+    try:
+        # The real client, so that its library writes what it always writes.
+        with running([sys.executable, "-m", "everypixel_mcp", "mcp"], port, env, tmp_path):
+            assert asyncio.run(ask(port, "analyze", operation="keywords", url=url))["ok"]
+    finally:
+        service.shutdown()
+        service.server_close()
+    assert "do-not-log" in seen[0]
+    captured = capfd.readouterr()
+    written = captured.out + captured.err
+    assert "session manager started" in written, "the log of the server is here"
+    for part in ("do-not-log", "media.example", "/keywords", "test-key"):
+        assert part not in written
 
 
 def test_a_stop_does_not_wait_for_a_call_that_hangs(server):

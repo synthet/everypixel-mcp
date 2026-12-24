@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json as json_library
+from functools import partial
 from typing import Any
 
 import anyio
@@ -58,6 +60,22 @@ class BoundedAsyncClient(httpx2.AsyncClient):
     def __init__(self, *, max_response_bytes: int = MAX_RESPONSE_BYTES, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.max_response_bytes = max_response_bytes
+
+    async def request(
+        self, method: str, url: Any, *, json: Any = None, headers: Any = None, **kwargs: Any
+    ) -> httpx2.Response:
+        if json is not None:
+            # A body can have 32 MiB of media. The library would encode it on the event loop.
+            encode = partial(
+                json_library.dumps,
+                json,
+                ensure_ascii=False,
+                separators=(",", ":"),
+                allow_nan=False,
+            )
+            kwargs["content"] = await anyio.to_thread.run_sync(lambda: encode().encode("utf-8"))
+            headers = {**(headers or {}), "Content-Type": "application/json"}
+        return await super().request(method, url, headers=headers, **kwargs)
 
     async def send(self, request: httpx2.Request, **kwargs: Any) -> httpx2.Response:
         kwargs["stream"] = True

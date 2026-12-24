@@ -6,6 +6,17 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-24
+
+### Fixed
+
+- Addresses of media no longer reach the log of the server. They can hold a signature.
+- A Windows network path outside the media folders is refused before anything opens it. A missing and a
+  forbidden file get the same answer.
+- Reading and encoding of local files and large texts no longer holds up other clients.
+- A local file that cannot fit in a request as a Data URI is refused before it is encoded (24 MiB).
+- Hints for missing credentials are also right for HTTP mode.
+
 ## [0.2.0] - 2026-12-23
 
 ### Added
@@ -16,7 +27,8 @@ All notable changes to this project are documented here. Format follows
 
 ### Changed
 
-- Failed tool calls have `isError: true`. Their content is the same as before.
+- Failed tool calls have `isError: true`. Their content is the same as before. One exception: a wrong
+  timeout or base URL now gives the usual error envelope instead of a plain text.
 - A `.env` file may start with a byte order mark.
 - CI installs the test tools, checks `src` and `tests`, and tests the HTTP mode on Windows.
 

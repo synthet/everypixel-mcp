@@ -50,9 +50,9 @@ on this computer. It is meant for a gateway that starts the server and gives it 
 
 The MCP path is `/mcp`. `/healthCheck` answers `ok` without a bearer. Two things differ from stdio:
 
-- The credentials come from the process environment or from the file that `EVERYPIXEL_ENV_FILE` names
-  with its full path. The file is read for each call, so changed credentials count at once. No other
-  `.env` file is read.
+- The credentials come from the process environment or from the files that `EVERYPIXEL_ENV_FILE` and
+  `DOTENV_PATH` name with their full paths. They are read for each call, so changed credentials count
+  at once. No other `.env` file is read.
 - Such a file can only set `EVERYPIXEL_CLIENT_ID`, `EVERYPIXEL_CLIENT_SECRET`,
   `EVERYPIXEL_ACCESS_TOKEN`, `EVERYPIXEL_BASE_URL` and `EVERYPIXEL_TIMEOUT_SECONDS`.
   `EVERYPIXEL_MEDIA_ROOTS` and the variables above count only in the process environment.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sys
 from collections.abc import Callable
@@ -108,6 +109,8 @@ def create_server(
         instructions=INSTRUCTIONS,
         icons=[_icon()],
     )
+    # The library logs each request line, and the address of a medium in it can hold a signature.
+    logging.getLogger("httpx2").setLevel(logging.WARNING)
 
     def get_client() -> EverypixelClient:
         if client is not None:
