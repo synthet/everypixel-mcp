@@ -7,7 +7,7 @@ MCP server exposing the [Everypixel Labs API v1](https://labs.everypixel.com/doc
 ```bash
 pip install -e ".[dev]"
 cp env.example .env   # set EVERYPIXEL_CLIENT_ID and EVERYPIXEL_CLIENT_SECRET
-everypixel-mcp mcp    # stdio MCP server
+everypixel-mcp mcp    # MCP server over stdio
 ```
 
 Or via the checkout launcher used by [`.mcp.json`](.mcp.json):
@@ -35,6 +35,29 @@ uv run --project . python scripts/run_everypixel_mcp.py
 - `everypixel://catalog/models` — supported models, resolutions, and language codes
 
 Secrets are loaded from environment variables only (`EVERYPIXEL_CLIENT_ID` + `EVERYPIXEL_CLIENT_SECRET` preferred, or `EVERYPIXEL_ACCESS_TOKEN`). Local file inputs require per-request `allow_local_files=true` and confinement under `EVERYPIXEL_MEDIA_ROOTS`. See [API contracts](docs/api.md) and [media inputs and confinement](docs/media.md).
+
+### HTTP mode: one process for all sessions
+
+By default every client starts its own copy over stdio. In HTTP mode one process serves many clients
+on this computer. It is meant for a gateway that starts the server and gives it these variables:
+
+| Variable | Meaning |
+|---|---|
+| `EVERYPIXEL_MCP_TRANSPORT` | `http` turns the mode on. The default is `stdio` |
+| `EVERYPIXEL_MCP_PORT` | The port on `127.0.0.1` |
+| `EVERYPIXEL_MCP_TOKEN` | The bearer that every request must have. Without it the server does not start |
+| `EVERYPIXEL_MCP_HOST` | Optional. Only `127.0.0.1` is accepted |
+
+The MCP path is `/mcp`. `/healthCheck` answers `ok` without a bearer. Two things differ from stdio:
+
+- The credentials come from the process environment or from the file that `EVERYPIXEL_ENV_FILE` names
+  with its full path. The file is read for each call, so changed credentials count at once. No other
+  `.env` file is read.
+- Such a file can only set `EVERYPIXEL_CLIENT_ID`, `EVERYPIXEL_CLIENT_SECRET`,
+  `EVERYPIXEL_ACCESS_TOKEN`, `EVERYPIXEL_BASE_URL` and `EVERYPIXEL_TIMEOUT_SECONDS`.
+  `EVERYPIXEL_MEDIA_ROOTS` and the variables above count only in the process environment.
+
+The [security model](docs/security.md) says what is refused.
 
 ### Workstation MCP (user-level)
 

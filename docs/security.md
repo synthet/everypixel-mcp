@@ -25,6 +25,19 @@ okf_version: 0.1
 - **External export requires explicit approval:** before sending code, prompts, logs, artifacts, generated reports, or review bundles to external providers, obtain explicit approval and verify no secrets or proprietary material are included.
 - **Seeded-project default:** projects bootstrapped from this framework inherit the safer read-only `.claude/settings.json` unless a maintainer deliberately opts into write-capable settings.
 
+## HTTP mode
+
+One process answers several local clients, so it checks every request itself, before it reads the body:
+
+- It listens on `127.0.0.1` only, and does not start without a bearer.
+- The `Host` header must name this computer and the port (otherwise 421). An `Origin` header must be
+  `http://localhost` or `http://127.0.0.1` with a port (403).
+- Every path except `/healthCheck` needs the bearer (401), compared in constant time.
+- No `.env` file can turn the mode on, choose the port or bearer, or open a media folder.
+- It keeps no sessions and nothing between two calls.
+
+Every client that has the bearer uses the same Everypixel account and the same media folders.
+
 ## Hard rules
 
 - Validate every external input against a schema; reject malformed payloads (fail-closed).

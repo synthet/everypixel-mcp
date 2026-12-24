@@ -3,20 +3,27 @@
 from __future__ import annotations
 
 import json
+import os
+import sys
 from collections.abc import Callable
 from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
 from typing import Annotated, Any
 
 from mcp.server import MCPServer
-from mcp.types import ToolAnnotations
+from mcp.types import CallToolResult, Icon, TextContent, ToolAnnotations
 from pydantic import Field
 
 from .catalog import CATALOG
-from .client import EverypixelClient
+from .client import EverypixelClient, default_base_url, default_timeout
+from .dotenv_util import ENV_FILE_POINTERS, load_credential_env, service_settings
 from .errors import EverypixelMcpError, error
+from .http_mode import http_settings, run_http
+from .icon import PNG
 from .limits import (
     DEFAULT_POLL_INTERVAL_SECONDS,
     DEFAULT_WAIT_TIMEOUT_SECONDS,
+    MAX_REQUEST_BYTES,
     MAX_RESPONSE_BYTES,
 )
 from .models import (
@@ -40,6 +47,9 @@ INSTRUCTIONS = (
     "voice requires confirmed=true. Read everypixel://catalog/endpoints or "
     "everypixel://catalog/models for full model and parameter reference."
 )
+
+# Media can arrive inside a call. The rest is for the other parts of the message.
+MAX_BODY_BYTES = MAX_REQUEST_BYTES + 1024 * 1024
 
 READONLY_ANNOTATIONS = ToolAnnotations(
     readOnlyHint=True,
@@ -68,6 +78,24 @@ def _pkg_version() -> str:
         return "0.1.0"
 
 
+def _icon() -> Icon:
+    """The icon of this server, for the server info. It is embedded, so a client needs no download.
+
+    It names no sizes, because some versions of Cursor refused a server that did.
+    """
+    return Icon(src=f"data:image/png;base64,{PNG}", mime_type="image/png")
+
+
+def _failed(payload: ToolEnvelope) -> CallToolResult:
+    """The same answer as before, with the mark of MCP that tells a client that the call failed."""
+    text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    return CallToolResult(
+        content=[TextContent(type="text", text=text)],
+        structured_content=payload,
+        is_error=True,
+    )
+
+
 def create_server(
     *,
     client: EverypixelClient | None = None,
@@ -78,6 +106,7 @@ def create_server(
         "everypixel-mcp",
         version=_pkg_version(),
         instructions=INSTRUCTIONS,
+        icons=[_icon()],
     )
 
     def get_client() -> EverypixelClient:
@@ -87,12 +116,12 @@ def create_server(
             return client_factory()
         return EverypixelClient()
 
-    async def invoke(coro_fn: Callable[..., Any], **kwargs: Any) -> ToolEnvelope:
+    async def invoke(method: str, **kwargs: Any) -> Any:
         try:
             try:
                 payload: ToolEnvelope = {
                     "ok": True,
-                    "result": await coro_fn(**kwargs),
+                    "result": await getattr(get_client(), method)(**kwargs),
                 }
             except EverypixelMcpError as exc:
                 payload = {"ok": False, "error": exc.as_dict()}
@@ -116,7 +145,7 @@ def create_server(
                     "next_steps": [],
                 },
             }
-        return payload
+        return payload if payload["ok"] else _failed(payload)
 
     @mcp.tool(annotations=READONLY_ANNOTATIONS)
     async def everypixel_status(
@@ -147,7 +176,7 @@ def create_server(
     ) -> ToolEnvelope:
         """Check or poll the status of an async Everypixel task (public, no auth needed)."""
         return await invoke(
-            get_client().status,
+            "status",
             task_id=task_id,
             wait=wait,
             wait_timeout_seconds=wait_timeout_seconds,
@@ -214,7 +243,7 @@ def create_server(
     ) -> ToolEnvelope:
         """Analyze images or videos synchronously for keywords, captions, faces, or quality."""
         return await invoke(
-            get_client().analyze,
+            "analyze",
             operation=operation,
             url=url,
             file_path=file_path,
@@ -356,7 +385,7 @@ def create_server(
     ) -> ToolEnvelope:
         """Generate, edit, remove background, vectorize, upscale, or swap faces in images."""
         return await invoke(
-            get_client().image,
+            "image",
             operation=operation,
             prompt=prompt,
             model=model,
@@ -534,7 +563,7 @@ def create_server(
     ) -> ToolEnvelope:
         """Generate, edit, upscale, extract mattes, add soundtracks, or swap faces in videos."""
         return await invoke(
-            get_client().video,
+            "video",
             operation=operation,
             model=model,
             prompt=prompt,
@@ -655,7 +684,7 @@ def create_server(
     ) -> ToolEnvelope:
         """Generate talking-head lip-sync videos from an image or video and an audio track."""
         return await invoke(
-            get_client().lipsync,
+            "lipsync",
             operation=operation,
             audio_url=audio_url,
             audio_path=audio_path,
@@ -798,7 +827,7 @@ def create_server(
     ) -> ToolEnvelope:
         """Synthesize speech, clone or design voices, and manage saved voices."""
         return await invoke(
-            get_client().tts,
+            "tts",
             operation=operation,
             model=model,
             text=text,
@@ -874,7 +903,7 @@ def create_server(
     ) -> ToolEnvelope:
         """Transcribe speech from audio files into text and word-level timestamps."""
         return await invoke(
-            get_client().transcribe,
+            "transcribe",
             audio_url=audio_url,
             audio_path=audio_path,
             language=language,
@@ -952,7 +981,7 @@ def create_server(
     ) -> ToolEnvelope:
         """Run non-streaming chat completion with GLM-5.3 (/v1/chat/completions)."""
         return await invoke(
-            get_client().chat,
+            "chat",
             messages=messages,
             model=model,
             max_tokens=max_tokens,
@@ -982,17 +1011,50 @@ def create_server(
     return mcp
 
 
+def _project_root() -> Path:
+    source_root = Path(__file__).resolve().parents[1]
+    return source_root.parent if source_root.name == "src" else Path.cwd()
+
+
 def run_stdio(
     *,
     client: EverypixelClient | None = None,
     client_factory: Callable[[], EverypixelClient] | None = None,
 ) -> None:
-    from pathlib import Path
-
-    from .dotenv_util import load_credential_env
-
-    source_root = Path(__file__).resolve().parents[1]
-    project_root = source_root.parent if source_root.name == "src" else Path.cwd()
-    load_credential_env(project_root=project_root)
+    load_credential_env(project_root=_project_root())
     server = create_server(client=client, client_factory=client_factory)
     server.run(transport="stdio")
+
+
+def _http_client() -> EverypixelClient:
+    env = service_settings()
+    return EverypixelClient(
+        client_id=env.get("EVERYPIXEL_CLIENT_ID"),
+        client_secret=env.get("EVERYPIXEL_CLIENT_SECRET"),
+        access_token=env.get("EVERYPIXEL_ACCESS_TOKEN"),
+        base_url=default_base_url(env),
+        timeout_seconds=default_timeout(env),
+    )
+
+
+def run_server(*, project_root: Path | None = None) -> None:
+    """Serve one client over stdio, or many over HTTP with ``EVERYPIXEL_MCP_TRANSPORT=http``.
+
+    ``project_root`` is a folder whose ``.env`` file counts first in stdio mode.
+    """
+    try:
+        # Before any .env file is loaded.
+        settings = http_settings("EVERYPIXEL_MCP")
+        if settings:
+            for pointer in ENV_FILE_POINTERS:
+                raw = os.environ.get(pointer)
+                if raw and not Path(raw).is_absolute():
+                    raise ValueError(f"{pointer} must be a full path in HTTP mode.")
+    except ValueError as exc:
+        sys.exit(f"everypixel-mcp: {exc}")
+    if settings:
+        server = create_server(client_factory=_http_client)
+        run_http(server, settings, max_body_bytes=MAX_BODY_BYTES)
+        return
+    load_credential_env(project_root=project_root or _project_root())
+    run_stdio()

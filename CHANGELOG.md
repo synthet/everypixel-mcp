@@ -6,6 +6,22 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
+### Added
+
+- HTTP mode: with `EVERYPIXEL_MCP_TRANSPORT=http` one process serves many local clients. It listens on
+  `127.0.0.1` only and needs a bearer. stdio stays the default.
+- The server has an icon in its server info.
+
+### Changed
+
+- Failed tool calls have `isError: true`. Their content is the same as before.
+- A `.env` file may start with a byte order mark.
+- CI installs the test tools, checks `src` and `tests`, and tests the HTTP mode on Windows.
+
+## [0.1.0] - 2026-10-18
+
 ### Added
 
 - Project seeded from `synthet-code-framework`.
