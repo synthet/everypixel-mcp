@@ -73,7 +73,8 @@ def _unwrap(payload: Any) -> dict[str, Any]:
     value = getattr(payload, "structured_content", None)
     # In every test: a client can rely on the mark, and the text says the same.
     assert payload.is_error is not value["ok"]
-    assert json.loads(payload.content[0].text) == value
+    text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    assert payload.content[0].text == text
     if isinstance(value, dict) and set(value) == {"result"}:
         value = value["result"]
     if isinstance(value, str):

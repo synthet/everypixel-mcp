@@ -92,7 +92,8 @@ def map_http_error(
             details={"http_status": status_code, **({"endpoint": endpoint} if endpoint else {})},
             retryable=False,
             next_steps=[
-                "Verify EVERYPIXEL_CLIENT_ID and EVERYPIXEL_CLIENT_SECRET in .env or environment.",
+                "Verify EVERYPIXEL_CLIENT_ID and EVERYPIXEL_CLIENT_SECRET in the environment "
+                "or in the file that EVERYPIXEL_ENV_FILE names.",
                 (
                     "If using EVERYPIXEL_ACCESS_TOKEN, ensure it is a valid OAuth token "
                     "(not the Client Secret)."

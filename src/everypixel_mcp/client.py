@@ -6,6 +6,7 @@ import json
 import math
 import os
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 import anyio
@@ -47,6 +48,11 @@ from .transport import BoundedAsyncClient
 
 DEFAULT_BASE_URL = "https://api.everypixel.com/v1"
 DEFAULT_TIMEOUT_SECONDS = 60.0
+
+
+async def _in_thread(function: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """Run work with files or large data. In HTTP mode it would hold up every other client."""
+    return await anyio.to_thread.run_sync(partial(function, *args, **kwargs))
 
 
 def default_base_url(environ: dict[str, str] | None = None) -> str:
@@ -114,7 +120,7 @@ def resolve_credentials(
             next_steps=[
                 (
                     "Set both EVERYPIXEL_CLIENT_ID and EVERYPIXEL_CLIENT_SECRET "
-                    "in .env or the environment."
+                    "in the environment or in the file that EVERYPIXEL_ENV_FILE names."
                 ),
             ],
         )
@@ -126,7 +132,8 @@ def resolve_credentials(
         next_steps=[
             (
                 "Set EVERYPIXEL_CLIENT_ID and EVERYPIXEL_CLIENT_SECRET (preferred) "
-                "or EVERYPIXEL_ACCESS_TOKEN in .env."
+                "or EVERYPIXEL_ACCESS_TOKEN in the environment, or in the file that "
+                "EVERYPIXEL_ENV_FILE names."
             ),
             "Obtain keys from https://labs.everypixel.com/account/keys and never commit secrets.",
         ],
@@ -210,7 +217,7 @@ class EverypixelClient:
             basic_auth, headers = self._require_auth()
 
         if json_body is not None:
-            validate_json_payload(json_body)
+            await _in_thread(validate_json_payload, json_body)
 
         clean_ep = endpoint if endpoint.startswith("/") else f"/{endpoint}"
         url = f"{self.base_url}{clean_ep}"
@@ -492,11 +499,12 @@ class EverypixelClient:
             return await self._request("GET", endpoint, params=params)
 
         assert file_path is not None
-        loaded = load_local_media(
+        loaded = await _in_thread(
+            load_local_media,
             file_path,
             kind=media_kind,
             allow_local_files=allow_local_files,
-            roots=media_roots(),
+            roots=await _in_thread(media_roots),
             allowed_extensions=valid_exts,
         )
         return await self._request(
@@ -543,7 +551,7 @@ class EverypixelClient:
             wait_timeout_seconds=wait_timeout_seconds,
             poll_interval_seconds=poll_interval_seconds,
         )
-        roots = media_roots()
+        roots = await _in_thread(media_roots)
 
         if operation == "generate":
             if not isinstance(prompt, str) or not prompt.strip():
@@ -580,7 +588,8 @@ class EverypixelClient:
             if style is not None:
                 body["style"] = style
             if image_url or image_path:
-                body["image_url"] = resolve_url_or_data_uri(
+                body["image_url"] = await _in_thread(
+                    resolve_url_or_data_uri,
                     url_or_uri=image_url,
                     file_path=image_path,
                     kind="image",
@@ -616,7 +625,8 @@ class EverypixelClient:
             if image_urls:
                 for u in image_urls:
                     resolved_urls.append(
-                        resolve_url_or_data_uri(
+                        await _in_thread(
+                            resolve_url_or_data_uri,
                             url_or_uri=u,
                             kind="image",
                             allow_local_files=allow_local_files,
@@ -627,7 +637,8 @@ class EverypixelClient:
             elif image_paths:
                 for p in image_paths:
                     resolved_urls.append(
-                        resolve_url_or_data_uri(
+                        await _in_thread(
+                            resolve_url_or_data_uri,
                             file_path=p,
                             kind="image",
                             allow_local_files=allow_local_files,
@@ -686,7 +697,8 @@ class EverypixelClient:
                     "invalid_input",
                     "remove_background does not accept a 'model' parameter.",
                 )
-            resolved_img = resolve_url_or_data_uri(
+            resolved_img = await _in_thread(
+                resolve_url_or_data_uri,
                 url_or_uri=image_url,
                 file_path=image_path,
                 kind="image",
@@ -711,7 +723,8 @@ class EverypixelClient:
                     "invalid_input",
                     "vectorize does not accept a 'model' parameter.",
                 )
-            resolved_img = resolve_url_or_data_uri(
+            resolved_img = await _in_thread(
+                resolve_url_or_data_uri,
                 url_or_uri=image_url,
                 file_path=image_path,
                 kind="image",
@@ -751,7 +764,8 @@ class EverypixelClient:
                 )
             body = {"model": selected_model}
             if has_direct:
-                body["image_url"] = resolve_url_or_data_uri(
+                body["image_url"] = await _in_thread(
+                    resolve_url_or_data_uri,
                     url_or_uri=image_url,
                     file_path=image_path,
                     kind="image",
@@ -845,14 +859,16 @@ class EverypixelClient:
             raise error(
                 "invalid_input", "Both source_path and target_path are required for local upload."
             )
-        source_media = load_local_media(
+        source_media = await _in_thread(
+            load_local_media,
             source_path,
             kind="image",
             allow_local_files=allow_local_files,
             roots=roots,
             max_bytes=MAX_IMAGE_UPLOAD_BYTES,
         )
-        target_media = load_local_media(
+        target_media = await _in_thread(
+            load_local_media,
             target_path,
             kind=target_kind,
             allow_local_files=allow_local_files,
@@ -918,7 +934,7 @@ class EverypixelClient:
             wait_timeout_seconds=wait_timeout_seconds,
             poll_interval_seconds=poll_interval_seconds,
         )
-        roots = media_roots()
+        roots = await _in_thread(media_roots)
 
         if operation == "generate":
             if not isinstance(model, str) or model.strip() not in VIDEO_GENERATE_MODELS:
@@ -951,7 +967,8 @@ class EverypixelClient:
             if seed is not None:
                 body["seed"] = seed
             if image_url or image_path:
-                body["image_url"] = resolve_url_or_data_uri(
+                body["image_url"] = await _in_thread(
+                    resolve_url_or_data_uri,
                     url_or_uri=image_url,
                     file_path=image_path,
                     kind="image",
@@ -1037,7 +1054,8 @@ class EverypixelClient:
             if prompt is not None:
                 body["prompt"] = prompt.strip()
             if video_url or video_path:
-                body["video_url"] = resolve_url_or_data_uri(
+                body["video_url"] = await _in_thread(
+                    resolve_url_or_data_uri,
                     url_or_uri=video_url,
                     file_path=video_path,
                     kind="video",
@@ -1095,7 +1113,8 @@ class EverypixelClient:
                         "invalid_input",
                         f"resolution for {selected_model} must be one of {allowed_res}.",
                     )
-            resolved_vid = resolve_url_or_data_uri(
+            resolved_vid = await _in_thread(
+                resolve_url_or_data_uri,
                 url_or_uri=video_url,
                 file_path=video_path,
                 kind="video",
@@ -1122,7 +1141,8 @@ class EverypixelClient:
                     "invalid_input",
                     "video matting does not accept model or resolution parameters.",
                 )
-            resolved_vid = resolve_url_or_data_uri(
+            resolved_vid = await _in_thread(
+                resolve_url_or_data_uri,
                 url_or_uri=video_url,
                 file_path=video_path,
                 kind="video",
@@ -1153,7 +1173,8 @@ class EverypixelClient:
                     "invalid_input",
                     "video soundtrack does not accept model or resolution parameters.",
                 )
-            resolved_vid = resolve_url_or_data_uri(
+            resolved_vid = await _in_thread(
+                resolve_url_or_data_uri,
                 url_or_uri=video_url,
                 file_path=video_path,
                 kind="video",
@@ -1231,7 +1252,7 @@ class EverypixelClient:
             wait_timeout_seconds=wait_timeout_seconds,
             poll_interval_seconds=poll_interval_seconds,
         )
-        roots = media_roots()
+        roots = await _in_thread(media_roots)
 
         if resolution is not None and resolution not in LIPSYNC_RESOLUTIONS:
             raise error(
@@ -1239,7 +1260,8 @@ class EverypixelClient:
                 f"lipsync resolution must be one of {LIPSYNC_RESOLUTIONS}.",
             )
 
-        audio_data_uri = resolve_url_or_data_uri(
+        audio_data_uri = await _in_thread(
+            resolve_url_or_data_uri,
             url_or_uri=audio_url,
             file_path=audio_path,
             kind="audio",
@@ -1255,7 +1277,8 @@ class EverypixelClient:
                     "invalid_input",
                     f"image_lipsync model must be one of {IMAGE_LIPSYNC_MODELS}.",
                 )
-            image_data_uri = resolve_url_or_data_uri(
+            image_data_uri = await _in_thread(
+                resolve_url_or_data_uri,
                 url_or_uri=image_url,
                 file_path=image_path,
                 kind="image",
@@ -1288,7 +1311,8 @@ class EverypixelClient:
                     "invalid_input",
                     "video_lipsync does not accept a 'model' parameter.",
                 )
-            video_data_uri = resolve_url_or_data_uri(
+            video_data_uri = await _in_thread(
+                resolve_url_or_data_uri,
                 url_or_uri=video_url,
                 file_path=video_path,
                 kind="video",
@@ -1355,7 +1379,7 @@ class EverypixelClient:
             wait_timeout_seconds=wait_timeout_seconds,
             poll_interval_seconds=poll_interval_seconds,
         )
-        roots = media_roots()
+        roots = await _in_thread(media_roots)
 
         if operation == "create":
             selected_model = (model or "qwen3").strip()
@@ -1432,7 +1456,8 @@ class EverypixelClient:
                 )
             body = {"model": "qwen3", "text": text}
             if has_audio:
-                body["audio_url"] = resolve_url_or_data_uri(
+                body["audio_url"] = await _in_thread(
+                    resolve_url_or_data_uri,
                     url_or_uri=audio_url,
                     file_path=audio_path,
                     kind="audio",
@@ -1524,7 +1549,8 @@ class EverypixelClient:
                 if audio_urls:
                     for u in audio_urls:
                         resolved_samples.append(
-                            resolve_url_or_data_uri(
+                            await _in_thread(
+                                resolve_url_or_data_uri,
                                 url_or_uri=u,
                                 kind="audio",
                                 allow_local_files=allow_local_files,
@@ -1535,7 +1561,8 @@ class EverypixelClient:
                 elif audio_paths:
                     for p in audio_paths:
                         resolved_samples.append(
-                            resolve_url_or_data_uri(
+                            await _in_thread(
+                                resolve_url_or_data_uri,
                                 file_path=p,
                                 kind="audio",
                                 allow_local_files=allow_local_files,
@@ -1620,12 +1647,13 @@ class EverypixelClient:
             )
         if type(denoise) is not bool:
             raise error("invalid_input", "denoise must be a boolean.")
-        resolved_audio = resolve_url_or_data_uri(
+        resolved_audio = await _in_thread(
+            resolve_url_or_data_uri,
             url_or_uri=audio_url,
             file_path=audio_path,
             kind="audio",
             allow_local_files=allow_local_files,
-            roots=media_roots(),
+            roots=await _in_thread(media_roots),
             field_name="audio_url",
         )
         body: dict[str, Any] = {
