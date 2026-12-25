@@ -1,3 +1,5 @@
+<img src="assets/icon-256.png" width="96" height="96" alt="Everypixel MCP icon">
+
 # Everypixel MCP
 
 MCP server exposing the [Everypixel Labs API v1](https://labs.everypixel.com/docs) (media analysis, image/video generation & editing, lip-sync, TTS/voice cloning, speech transcription, and GLM-5.3 chat) to AI agents.
