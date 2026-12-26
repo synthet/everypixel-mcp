@@ -59,6 +59,9 @@ The MCP path is `/mcp`. `/healthCheck` answers `ok` without a bearer. Two things
   `EVERYPIXEL_ACCESS_TOKEN`, `EVERYPIXEL_BASE_URL` and `EVERYPIXEL_TIMEOUT_SECONDS`.
   `EVERYPIXEL_MEDIA_ROOTS` and the variables above count only in the process environment.
 
+`mcp-gateway.json` tells such a gateway how to start this server. It expects the package in `.venv`. For an
+install elsewhere, give the gateway your own start command.
+
 The [security model](docs/security.md) says what is refused.
 
 ### Workstation MCP (user-level)

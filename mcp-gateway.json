@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "key": "everypixel-mcp",
+  "mode": "shared",
+  "start": [
+    "{folder}/.venv/Scripts/python.exe",
+    "-I",
+    "-m",
+    "everypixel_mcp",
+    "mcp"
+  ],
+  "versionArgs": [
+    "-I",
+    "-c",
+    "from importlib.metadata import version; print(version('everypixel-mcp'))"
+  ],
+  "envPrefix": "EVERYPIXEL_MCP",
+  "path": "/mcp",
+  "envPass": [
+    "PYTHONUTF8",
+    "PYTHONIOENCODING"
+  ]
+}

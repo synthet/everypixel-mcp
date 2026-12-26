@@ -6,6 +6,10 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- `mcp-gateway.json` tells a local MCP gateway how to start this server for all clients.
+
 ## [0.2.1] - 2026-12-24
 
 ### Fixed
